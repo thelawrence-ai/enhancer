@@ -14,6 +14,8 @@ export default function CompareSlider({ beforeUrl, afterUrl, className = "" }: C
   const [pos, setPos] = useState(50);
   const [dragging, setDragging] = useState(false);
   const [width, setWidth] = useState(0);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -24,6 +26,32 @@ export default function CompareSlider({ beforeUrl, afterUrl, className = "" }: C
     setWidth(el.offsetWidth);
     return () => ro.disconnect();
   }, []);
+
+  // Preload both images so the slider is stable before reveal
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all(
+      [afterUrl, beforeUrl].map(
+        (u) =>
+          new Promise<HTMLImageElement>((resolve, reject) => {
+            const img = new Image();
+            img.crossOrigin = "anonymous";
+            img.onload = () => resolve(img);
+            img.onerror = reject;
+            img.src = u;
+          })
+      )
+    )
+      .then(() => {
+        if (!cancelled) setReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) setError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [beforeUrl, afterUrl]);
 
   const updateFromEvent = useCallback((clientX: number) => {
     const el = containerRef.current;
@@ -45,12 +73,38 @@ export default function CompareSlider({ beforeUrl, afterUrl, className = "" }: C
     };
   }, [dragging, updateFromEvent]);
 
+  if (error) {
+    return (
+      <div className={`film-frame flex min-h-[300px] flex-col items-center justify-center gap-3 text-center ${className}`}>
+        <p className="meta-label text-destructive">Could not load the result — check your connection and retry</p>
+        <button
+          onClick={() => {
+            setError(false);
+            setReady(false);
+          }}
+          className="rounded-md border border-border px-4 py-2 text-sm font-medium transition-all hover:bg-secondary active:scale-[0.97]"
+          type="button"
+        >
+          Retry loading
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
       ref={containerRef}
       className={`film-frame relative select-none overflow-hidden bg-black ${className}`}
-      style={{ touchAction: "none" }}
+      style={{ touchAction: "none", minHeight: ready ? undefined : 300 }}
     >
+      {!ready && (
+        <div className="flex min-h-[300px] flex-col items-center justify-center gap-3">
+          <div className="h-10 w-10 animate-spin rounded-full border-2 border-border border-t-primary" />
+          <p className="meta-label">DEVELOPING THE PRINT…</p>
+        </div>
+      )}
+      {ready && (
+        <>
       <img src={afterUrl} alt="Enhanced" className="block w-full" draggable={false} />
       <div
         className="absolute inset-y-0 left-0 overflow-hidden"
@@ -64,13 +118,18 @@ export default function CompareSlider({ beforeUrl, afterUrl, className = "" }: C
           draggable={false}
         />
       </div>
+      </>)}
       {/* Labels */}
+      {ready && (
+        <>
       <span className="meta-label absolute top-3 left-3 rounded-sm bg-black/60 px-2 py-1 text-[10px] text-foreground/80">
         Before
       </span>
       <span className="meta-label absolute top-3 right-3 rounded-sm bg-black/60 px-2 py-1 text-[10px] text-foreground/80">
         After
       </span>
+        </>
+      )}
       {/* Handle */}
       <div
         className="absolute inset-y-0 z-10"
